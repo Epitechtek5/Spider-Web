@@ -1,0 +1,5 @@
+playwright>=1.40
+pillow>=10.0
+numpy>=1.26
+opencv-python>=4.9
+pydantic>=2.5
