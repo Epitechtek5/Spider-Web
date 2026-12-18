@@ -1,1 +1,91 @@
 # -a-va-tre-tout-noir
+
+Agent qui résout **seul** le démineur de Google, en ne s'appuyant que sur **la vision par
+ordinateur** (captures d'écran, aucune lecture du DOM).
+
+```
+Chromium (Playwright)
+   │ capture PNG
+   ▼
+Modèle de VISION ──► BoardState ──► Modèle de DÉCISION ──► Moves
+   ▲                  (format standard)                       │
+   └──────── clics aux coordonnées + attente de stabilité ◄───┘
+```
+
+## Installation
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows : .venv\Scripts\activate
+pip install -r requirements-dev.txt
+playwright install chromium          # télécharge le navigateur (pas fait par pip)
+pip install -e .                     # optionnel : importer `demineur` partout
+```
+
+## Organisation
+
+```
+src/demineur/
+├── schema.py        CONTRAT : BoardState, Geometry, Move, Moves (Pydantic)
+├── agent.py         boucle Playwright : capture -> vision -> décision -> clics
+├── vision/          interface VisionModel + MockVision
+├── decision/        interface DecisionModel + RandomDecision (plancher de comparaison)
+└── sim/             simulateur local (même format que la vision) + runner de parties
+scripts/
+├── benchmark.py     N parties d'un modèle de décision sur le simulateur (taux de victoire)
+├── capture.py       collecte de captures de la vraie page -> data/captures/
+└── run_agent.py     lance l'agent sur la vraie page avec les modèles fournis
+tests/               pytest
+```
+
+## Le contrat (à ne changer que d'un commun accord)
+
+Le modèle de **vision** implémente `analyze(png: bytes) -> BoardState`.
+Le modèle de **décision** implémente `decide(state: BoardState) -> Moves`.
+
+Grille, une chaîne par ligne, un caractère par case :
+
+| Caractère | Sens |
+|---|---|
+| `?` | case cachée |
+| `F` | drapeau |
+| `.` | révélée, 0 mine autour |
+| `1`-`8` | révélée, N mines autour |
+| `*` | mine visible (partie perdue) |
+
+```json
+{"status": "playing", "rows": 8, "cols": 10,
+ "grid": ["??1.....11", "..."], "mines_left": 8,
+ "geometry": {"x0": 120, "y0": 210, "cell": 34}}
+```
+
+`geometry` (origine et taille de case en pixels) est **obligatoire pour jouer sur la vraie
+page** : l'agent s'en sert pour convertir `(ligne, colonne)` en clic.
+Les coups renvoyés : `{"moves": [{"action": "reveal"|"flag", "r": 3, "c": 5, "confidence": "certain"|"guess"}]}`.
+
+## Utilisation
+
+```bash
+pytest                                              # tests
+python scripts/benchmark.py --decision mon_module:MaDecision --difficulty medium --games 200
+python scripts/capture.py                           # construire le jeu de captures
+python scripts/run_agent.py --vision mon_module:MaVision --decision mon_module:MaDecision
+```
+
+Brancher un modèle = fournir une classe sans argument de constructeur avec la bonne méthode,
+puis la passer à `--vision` / `--decision` (`module:Classe`). `MockVision` et `RandomDecision`
+permettent de tester la chaîne avant que les vrais modèles soient prêts.
+
+Les modèles (vision et décision) ne sont **pas** dans ce dépôt de squelette : ils sont
+développés séparément et se branchent via les interfaces ci-dessus.
+
+## À vérifier / limites connues
+
+- Les dimensions des niveaux (`sim/minesweeper.py::PRESETS`) sont à confirmer sur la vraie page.
+- `agent.py` et `scripts/capture.py` n'ont pas été exécutés contre la vraie page de Google
+  (testés uniquement par vérification de syntaxe) : premier test à faire avec `MockVision`.
+- Le 1er clic du simulateur est sûr et ouvre une zone ; à confirmer pour le vrai jeu.
+- Repère de coordonnées : `page.mouse.click` travaille en pixels CSS de la page. Les captures
+  Playwright sont en pixels CSS par défaut (device scale factor 1) ; ne changez pas ce réglage
+  sans adapter la géométrie.
+- Si Google affiche un contrôle anti-robot, l'agent doit s'arrêter : ne pas le contourner.
