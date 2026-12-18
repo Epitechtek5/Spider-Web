@@ -1,5 +1,3 @@
-# -a-va-tre-tout-noir
-
 [![CI](https://github.com/Epitechtek5/Spider-Web/actions/workflows/ci.yml/badge.svg)](https://github.com/Epitechtek5/Spider-Web/actions/workflows/ci.yml)
 
 Agent qui résout **seul** le démineur de Google, en ne s'appuyant que sur **la vision par
