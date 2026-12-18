@@ -2,7 +2,7 @@
 
 Les modèles sont fournis par le groupe, sous forme de classes importables :
 
-    python scripts/run_agent.py --vision monpkg.vision:MaVision --decision monpkg.decision:MaDecision
+    python scripts/run_agent.py --vision pkg.vision:MaVision --decision pkg.decision:MaDecision
 
 Une classe est instanciée sans argument.
 """

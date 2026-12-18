@@ -50,7 +50,7 @@ class MinesweeperSim:
         return sum(1 for n in self._nb(r, c) if n in self.mines)
 
     def reveal(self, r: int, c: int) -> bool:
-        """Retourne False si le coup est invalide (hors plateau, déjà révélé, drapeau, partie finie)."""
+        """Retourne False si le coup est invalide (hors plateau, déjà révélé, drapeau, fin)."""
         if self.status != "playing" or not (0 <= r < self.R and 0 <= c < self.C):
             return False
         if (r, c) in self.revealed or (r, c) in self.flags:

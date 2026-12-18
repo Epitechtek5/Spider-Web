@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .decision.base import DecisionModel
-from .schema import BoardState, Move
+from .schema import BoardState, Move, Moves
 from .vision.base import VisionModel
 
 URL = "https://www.google.com/search?q=minesweeper"
@@ -73,8 +73,9 @@ class MinesweeperAgent:
             return
         self.log_dir.mkdir(parents=True, exist_ok=True)
         (self.log_dir / f"{step:04d}.png").write_bytes(png)
-        (self.log_dir / f"{step:04d}.json").write_text(json.dumps(
-            {"state": state.model_dump(), "moves": moves.model_dump()}, ensure_ascii=False, indent=1))
+        payload = {"state": state.model_dump(), "moves": moves.model_dump()}
+        (self.log_dir / f"{step:04d}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=1))
 
     # -------------------------------------------------- boucle
     def run(self) -> str:
@@ -88,7 +89,7 @@ class MinesweeperAgent:
                 png = self.screenshot()
                 state = self.vision.analyze(png)
                 if state.status in ("won", "lost"):
-                    self._log(step, png, state, type(self.decision.decide(state))())
+                    self._log(step, png, state, Moves())
                     return state.status
                 moves = self.decision.decide(state)
                 self._log(step, png, state, moves)
