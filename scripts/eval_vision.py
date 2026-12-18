@@ -28,7 +28,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from demineur.eval.decision_metrics import evaluate_decision  # noqa: E402
-from demineur.eval.golden_set import load_manifest, verify_golden_set  # noqa: E402
+from demineur.eval.e2e_metrics import (  # noqa: E402
+    benchmark_api_latency,
+    evaluate_e2e_pipeline,
+    make_http_requester,
+)
+from demineur.eval.golden_set import (  # noqa: E402
+    load_manifest,
+    resolve_sample_image,
+    verify_golden_set,
+)
 from demineur.eval.regression import (  # noqa: E402
     RegressionReport,
     check_decision_regression,
@@ -69,6 +78,16 @@ def main() -> None:
     p.add_argument("--baselines", help="Fichier JSON des seuils de non-régression")
     p.add_argument("--robustness", action="store_true", help="Lancer les scénarios de robustesse")
     p.add_argument(
+        "--e2e",
+        action="store_true",
+        help="Lancer l'évaluation bout en bout Vision->Décision->Sim (requiert --decision)",
+    )
+    p.add_argument(
+        "--e2e-games", type=int, default=5, help="Parties E2E par source (capture/photo)"
+    )
+    p.add_argument("--api-url", help="Optionnel : URL d'une API active pour mesurer sa latence")
+    p.add_argument("--api-iters", type=int, default=10, help="Requêtes par endpoint API")
+    p.add_argument(
         "--save-crops", action="store_true", help="Sauvegarder les crops des cas d'échec"
     )
     p.add_argument("--out-dir", default="reports/eval", help="Dossier de sortie des rapports")
@@ -94,10 +113,12 @@ def main() -> None:
     out_dir = Path(a.out_dir)
 
     vision_reports = []
+    vision_instances = []
     robustness_reports = []
     for spec in a.vision:
         cls = load_class(spec)
         model = cls()
+        vision_instances.append((spec, model))
         crops_dir = (out_dir / "failure_crops" / cls.__name__) if a.save_crops else None
         rep = evaluate_vision(
             model,
@@ -113,6 +134,7 @@ def main() -> None:
             )
 
     decision_reports = []
+    e2e_reports = []
     if a.decision:
         d_cls = load_class(a.decision)
         decision_reports.append(
@@ -121,6 +143,32 @@ def main() -> None:
                 model_name=a.decision,
                 difficulty=a.difficulty,
                 games=a.games,
+            )
+        )
+        if a.e2e:
+            for spec, model in vision_instances:
+                e2e_reports.append(
+                    evaluate_e2e_pipeline(
+                        model,
+                        d_cls,
+                        vision_name=spec,
+                        decision_name=a.decision,
+                        difficulty=a.difficulty,
+                        games_per_source=a.e2e_games,
+                    )
+                )
+
+    api_reports = []
+    if a.api_url and manifest.samples:
+        first = manifest.samples[0]
+        sample_png = resolve_sample_image(a.manifest, first).read_bytes()
+        api_reports.append(
+            benchmark_api_latency(
+                make_http_requester(a.api_url),
+                sample_png=sample_png,
+                sample_state=first.ground_truth,
+                iterations=a.api_iters,
+                target=a.api_url,
             )
         )
 
@@ -142,6 +190,8 @@ def main() -> None:
         vision_reports,
         decision_reports=decision_reports,
         robustness_reports=robustness_reports,
+        e2e_reports=e2e_reports,
+        api_reports=api_reports,
         regression=regression,
     )
 
@@ -156,7 +206,7 @@ def main() -> None:
                 fh.write(md_text + "\n")
 
     if a.mlflow:
-        for rep in vision_reports:
+        for idx, rep in enumerate(vision_reports):
             run_id = log_to_mlflow(
                 experiment_name=a.mlflow_experiment,
                 run_name=rep.model_name,
@@ -164,6 +214,7 @@ def main() -> None:
                 params={"vision_model": rep.model_name, "manifest": a.manifest},
                 vision_report=rep,
                 decision_report=decision_reports[0] if decision_reports else None,
+                e2e_report=e2e_reports[idx] if idx < len(e2e_reports) else None,
                 artifact_paths=list(paths.values()),
             )
             print(f"MLflow run enregistré : {run_id}")

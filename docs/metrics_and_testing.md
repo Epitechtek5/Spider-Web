@@ -8,15 +8,18 @@ la suite de tests et la CI pour prouver que le système fonctionne et ne régres
 - Le manifeste `data/golden/manifest.json` référence les images **jamais utilisées pour entraîner**,
   séparées par `source` (`"capture"` vs `"photo"`), avec la vérité terrain `BoardState`, les 4 coins
   optionnels (`corners`) et l'empreinte **SHA-256** de chaque image.
-- Vérifier l'intégrité et l'absence de fuite dans les dossiers d'entraînement :
+- Vérifier l'intégrité (SHA-256) et l'absence de fuite exacte ou quasi-doublon (`dHash` résistant au
+  redimensionnement / recompression JPEG) dans les dossiers d'entraînement :
   ```bash
   python scripts/build_golden_set.py --verify data/golden/manifest.json --train-dir data/captures
   ```
-- Le jeu actuel (`1.0-synthetic`) sert de socle CI ; dès que de vraies captures et photos sont
-  annotées, elles s'ajoutent dans `data/golden/captures/` et `data/golden/photos/` puis sont figées
-  dans `manifest.json`.
+- Ajouter une **vraie capture ou photo** (mode fichier `.txt` ou mode interactif OpenCV 4 coins) :
+  ```bash
+  python scripts/annotate_golden.py --image photo.jpg --annotation photo.txt --id photo_real_01 --source photo
+  python scripts/annotate_golden.py --interactive --image capture.png --id capture_real_01 --source capture
+  ```
 
-## 2. Évaluation Vision, Benchmark P1 & MLflow
+## 2. Évaluation Vision, Bout en bout, Latence API, Benchmark P1 & MLflow
 
 Pour évaluer un ou plusieurs modèles P1 (`module:Classe` implémentant `VisionModel`) :
 
@@ -24,6 +27,8 @@ Pour évaluer un ou plusieurs modèles P1 (`module:Classe` implémentant `Vision
 python scripts/eval_vision.py \
   --vision demineur.eval:SyntheticReferenceVision \
   --vision p1.cnn:CNNVision \
+  --decision demineur.decision:RandomDecision \
+  --e2e --e2e-games 5 \
   --manifest data/golden/manifest.json \
   --baselines eval/baselines.json \
   --robustness \
@@ -31,22 +36,29 @@ python scripts/eval_vision.py \
   --out-dir reports/benchmark
 ```
 
-- Ajoutez `--mlflow` (après `pip install -e '.[eval]'`) pour historiser chaque approche P1 dans MLflow.
-- Si un modèle P1 expose en plus les 4 coins en perspective (photos), il peut implémenter le hook
-  optionnel `analyze_with_details(png: bytes) -> tuple[BoardState, dict]` avec `{"corners": [(x, y) x4]}`.
+- Ajoutez `--api-url http://127.0.0.1:8000` pour mesurer la latence de l'API dans le même rapport.
+- Ajoutez `--mlflow` (après `pip install -e '.[eval]'`) pour historiser chaque approche P1 dans MLflow
+  (et `export_mlflow_comparison_markdown` pour exporter le tableau comparatif).
 - Sorties générées dans `--out-dir` :
-  - `report.md` (tableau comparatif captures vs photos, 3 vs 8, latence, robustesse, gate)
-  - `dashboard.html` (dashboard autonome avec matrices de confusion colorées et encadré rouge `3 ↔ 8`)
-  - `report.json` et `failure_cases.json` (+ `failure_crops/` si `--save-crops`)
+  - `report.md` (tableau comparatif captures vs photos, 3 vs 8, E2E, API, robustesse, gate)
+  - `dashboard.html` (graphiques SVG comparatifs + matrices de confusion avec encadré rouge `3 ↔ 8`)
+  - `failure_cases.md` et `failure_cases.json` (+ `failure_crops/` si `--save-crops`)
 
 ## 3. Explicabilité (Grad-CAM / SHAP / Occlusion)
 
-Disponible dans `src/demineur/eval/explainability.py` :
+Génération automatique des planches d'explicabilité sur les cas d'échec (focus `3 ↔ 8` en priorité) :
+
+```bash
+python scripts/explain_failures.py \
+  --vision demineur.eval:SyntheticReferenceVision \
+  --manifest data/golden/manifest.json \
+  --out-dir reports/explanations
+```
+
+Primitives disponibles dans `src/demineur/eval/explainability.py` :
 - `compute_gradcam(model, target_layer, input_tensor, class_idx=...)` pour les CNN PyTorch de P1.
 - `compute_shap_image(predict_fn, image_rgb, ...)` avec le package `shap`.
-- `compute_occlusion_sensitivity(predict_proba, image_rgb, target_class=...)` sans dépendance lourde,
-  compatible avec n'importe quel classifieur de cases.
-- `save_explanation_panel(image_rgb, heatmap, out_path, title=...)` exporte le visuel côte à côte.
+- `compute_occlusion_sensitivity(predict_proba, image_rgb, target_class=...)` sans dépendance lourde.
 
 ## 4. Décision & coups « sûrs » réellement sûrs
 

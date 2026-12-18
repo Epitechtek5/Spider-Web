@@ -1,15 +1,19 @@
 """Jeu de test figé (« golden set ») pour l'évaluation de la vision et du bout en bout.
 
 Le golden set est séparé par source (`capture` vs `photo`), protégé par empreinte SHA-256
-pour détecter toute modification et empêcher toute fuite dans le jeu d'entraînement.
+pour détecter toute modification et par hash perceptuel (`dhash`) pour empêcher toute fuite
+(même après recompression JPEG ou redimensionnement) dans le jeu d'entraînement.
 """
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import shutil
 from pathlib import Path
 from typing import Literal
 
+from PIL import Image
 from pydantic import BaseModel, Field, model_validator
 
 from ..schema import BoardState
@@ -24,6 +28,26 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     return sha256_bytes(path.read_bytes())
+
+
+def compute_dhash(data: bytes, hash_size: int = 8) -> int:
+    """Calcule un hash perceptuel (difference hash 64 bits) résistant au resize/JPEG."""
+    with Image.open(io.BytesIO(data)) as im:
+        gray = im.convert("L").resize(
+            (hash_size + 1, hash_size), Image.Resampling.BILINEAR
+        )
+        raw = gray.tobytes()
+    bits = 0
+    row_w = hash_size + 1
+    for r in range(hash_size):
+        offset = r * row_w
+        for c in range(hash_size):
+            bits = (bits << 1) | int(raw[offset + c] > raw[offset + c + 1])
+    return bits
+
+
+def hamming_distance(a: int, b: int) -> int:
+    return (a ^ b).bit_count()
 
 
 def geometry_to_corners(state: BoardState) -> list[Point2D] | None:
@@ -92,6 +116,7 @@ class GoldenIntegrityReport(BaseModel):
     missing_files: list[str] = Field(default_factory=list)
     hash_mismatches: list[str] = Field(default_factory=list)
     leaked_in_train: list[str] = Field(default_factory=list)
+    near_duplicates_in_train: list[str] = Field(default_factory=list)
 
 
 def load_manifest(manifest_path: str | Path) -> GoldenManifest:
@@ -116,26 +141,35 @@ def verify_golden_set(
     manifest_path: str | Path,
     *,
     train_dirs: list[str | Path] | None = None,
+    dhash_max_distance: int = 4,
 ) -> GoldenIntegrityReport:
-    """Vérifie l'intégrité (présence + SHA-256) et l'absence de fuite dans les dossiers train."""
+    """Vérifie intégrité (présence + SHA-256) et absence de fuite exacte ou quasi-doublon."""
     mpath = Path(manifest_path).resolve()
     manifest = load_manifest(mpath)
 
     missing: list[str] = []
     mismatches: list[str] = []
     golden_hashes: dict[str, str] = {}
+    golden_dhashes: list[tuple[str, int]] = []
 
     for sample in manifest.samples:
         img_path = mpath.parent / sample.image_path
         if not img_path.is_file():
             missing.append(sample.id)
             continue
-        actual_hash = sha256_file(img_path)
+        raw = img_path.read_bytes()
+        actual_hash = sha256_bytes(raw)
         if actual_hash != sample.sha256:
             mismatches.append(sample.id)
         golden_hashes[sample.sha256] = sample.id
+        if train_dirs and dhash_max_distance >= 0:
+            try:
+                golden_dhashes.append((sample.id, compute_dhash(raw)))
+            except Exception:  # noqa: BLE001
+                pass
 
     leaked: list[str] = []
+    near_dups: list[str] = []
     if train_dirs:
         image_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
         for tdir in train_dirs:
@@ -143,16 +177,89 @@ def verify_golden_set(
             if not p.exists():
                 continue
             for candidate in p.rglob("*"):
-                if candidate.is_file() and candidate.suffix.lower() in image_exts:
-                    h = sha256_file(candidate)
-                    if h in golden_hashes:
-                        leaked.append(f"{golden_hashes[h]} -> {candidate}")
+                if not (candidate.is_file() and candidate.suffix.lower() in image_exts):
+                    continue
+                raw = candidate.read_bytes()
+                h = sha256_bytes(raw)
+                if h in golden_hashes:
+                    leaked.append(f"{golden_hashes[h]} -> {candidate}")
+                    continue
+                if dhash_max_distance >= 0 and golden_dhashes:
+                    try:
+                        cand_dh = compute_dhash(raw)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    for sid, g_dh in golden_dhashes:
+                        dist = hamming_distance(cand_dh, g_dh)
+                        if dist <= dhash_max_distance:
+                            near_dups.append(f"{sid} ~= {candidate} (dHash={dist})")
+                            break
 
-    ok = not missing and not mismatches and not leaked
+    ok = not missing and not mismatches and not leaked and not near_dups
     return GoldenIntegrityReport(
         ok=ok,
         total_samples=len(manifest.samples),
         missing_files=missing,
         hash_mismatches=mismatches,
         leaked_in_train=leaked,
+        near_duplicates_in_train=near_dups,
     )
+
+
+def add_sample_to_manifest(
+    manifest_path: str | Path,
+    image_src: str | Path,
+    *,
+    sample_id: str,
+    source: SourceType,
+    ground_truth: BoardState,
+    difficulty: Literal["easy", "medium", "hard", "custom"] = "easy",
+    corners: list[Point2D] | None = None,
+    tags: list[str] | None = None,
+    train_dirs: list[str | Path] | None = None,
+) -> GoldenSample:
+    """Copie une image réelle dans le dossier golden, vérifie l'anti-fuite et met à jour le JSON."""
+    mpath = Path(manifest_path).resolve()
+    src_file = Path(image_src).resolve()
+    if not src_file.is_file():
+        raise FileNotFoundError(f"Image introuvable : {src_file}")
+
+    manifest = load_manifest(mpath) if mpath.is_file() else GoldenManifest(version="1.0")
+    if any(s.id == sample_id for s in manifest.samples):
+        raise ValueError(f"Un échantillon avec l'id {sample_id!r} existe déjà dans le golden set")
+
+    subdir = "captures" if source == "capture" else "photos"
+    ext = src_file.suffix.lower() or ".png"
+    rel_path = f"{subdir}/{sample_id}{ext}"
+    dst_file = mpath.parent / rel_path
+    dst_file.parent.mkdir(parents=True, exist_ok=True)
+    if src_file != dst_file:
+        shutil.copy2(src_file, dst_file)
+
+    raw = dst_file.read_bytes()
+    sample = GoldenSample(
+        id=sample_id,
+        image_path=rel_path,
+        source=source,
+        difficulty=difficulty,
+        ground_truth=ground_truth,
+        corners=corners,
+        sha256=sha256_bytes(raw),
+        tags=tags or [],
+    )
+    manifest.samples.append(sample)
+    save_manifest(manifest, mpath)
+
+    if train_dirs:
+        check = verify_golden_set(mpath, train_dirs=train_dirs)
+        if not check.ok:
+            # Rollback propre si fuite détectée
+            manifest.samples.pop()
+            save_manifest(manifest, mpath)
+            if src_file != dst_file and dst_file.exists():
+                dst_file.unlink()
+            raise ValueError(
+                f"Fuite détectée dans les dossiers train : "
+                f"exact={check.leaked_in_train}, quasi-doublons={check.near_duplicates_in_train}"
+            )
+    return sample

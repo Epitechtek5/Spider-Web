@@ -55,18 +55,28 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Vérifie l'intégrité du golden set figé (anti-fuite train)
         run: python scripts/build_golden_set.py --verify data/golden/manifest.json --train-dir data/captures
-      - name: Évaluation, robustesse et gate de non-régression
+      - name: Évaluation, robustesse, E2E et gate de non-régression
         run: |
           python scripts/eval_vision.py \
             --vision demineur.eval:SyntheticReferenceVision \
             --decision demineur.decision:RandomDecision \
             --games 30 \
+            --e2e \
+            --e2e-games 3 \
             --manifest data/golden/manifest.json \
             --baselines eval/baselines.json \
             --robustness \
             --save-crops \
             --out-dir reports/ci \
             --github-summary
+      - name: Génère les planches d'explicabilité sur les cas d'échec
+        if: always()
+        run: |
+          python scripts/explain_failures.py \
+            --vision demineur.eval:SyntheticReferenceVision \
+            --manifest data/golden/manifest.json \
+            --out-dir reports/ci/explanations \
+            --max-cases 10
       - name: Publie le rapport de métriques et le dashboard HTML
         if: always()
         uses: actions/upload-artifact@v4

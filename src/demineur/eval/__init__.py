@@ -1,5 +1,14 @@
-"""Package d'évaluation, métriques, robustesse, explicabilité et non-régression."""
+"""Package d'évaluation, métriques, robustesse, explicabilité, E2E et non-régression."""
 from .decision_metrics import DecisionEvaluationReport, evaluate_decision, play_evaluated
+from .e2e_metrics import (
+    ApiLatencyReport,
+    E2EEvaluationReport,
+    E2ESubsetMetrics,
+    EndpointLatencyReport,
+    benchmark_api_latency,
+    evaluate_e2e_pipeline,
+    make_http_requester,
+)
 from .explainability import (
     compute_gradcam,
     compute_occlusion_sensitivity,
@@ -11,7 +20,10 @@ from .golden_set import (
     GoldenIntegrityReport,
     GoldenManifest,
     GoldenSample,
+    add_sample_to_manifest,
+    compute_dhash,
     geometry_to_corners,
+    hamming_distance,
     load_manifest,
     save_manifest,
     sha256_bytes,
@@ -25,7 +37,12 @@ from .regression import (
     check_vision_regression,
     load_baselines,
 )
-from .reporting import render_dashboard_html, render_vision_markdown, write_report_bundle
+from .reporting import (
+    render_dashboard_html,
+    render_failure_cases_markdown,
+    render_vision_markdown,
+    write_report_bundle,
+)
 from .robustness import (
     DEFAULT_ROBUSTNESS_SCENARIOS,
     RobustnessReport,
@@ -37,7 +54,13 @@ from .robustness import (
     evaluate_robustness,
 )
 from .synthetic import SyntheticReferenceVision, render_board_image
-from .tracking import flatten_decision_metrics, flatten_vision_metrics, log_to_mlflow
+from .tracking import (
+    export_mlflow_comparison_markdown,
+    flatten_decision_metrics,
+    flatten_e2e_metrics,
+    flatten_vision_metrics,
+    log_to_mlflow,
+)
 from .vision_metrics import (
     CELL_CLASSES,
     ClassificationMetrics,
@@ -54,11 +77,15 @@ from .vision_metrics import (
 )
 
 __all__ = [
+    "ApiLatencyReport",
     "CELL_CLASSES",
     "ClassificationMetrics",
     "DEFAULT_ROBUSTNESS_SCENARIOS",
     "DecisionEvaluationReport",
     "DetailedVisionModel",
+    "E2EEvaluationReport",
+    "E2ESubsetMetrics",
+    "EndpointLatencyReport",
     "FailureCase",
     "GateCheck",
     "GoldenIntegrityReport",
@@ -72,30 +99,39 @@ __all__ = [
     "SubsetEvaluation",
     "SyntheticReferenceVision",
     "VisionEvaluationReport",
+    "add_sample_to_manifest",
     "apply_blur",
     "apply_brightness",
     "apply_rotation",
     "apply_truncated_grid",
+    "benchmark_api_latency",
     "check_decision_regression",
     "check_vision_regression",
     "compute_classification_metrics",
     "compute_corner_errors",
+    "compute_dhash",
     "compute_gradcam",
     "compute_latency_metrics",
     "compute_occlusion_sensitivity",
     "compute_shap_image",
     "evaluate_decision",
+    "evaluate_e2e_pipeline",
     "evaluate_robustness",
     "evaluate_vision",
+    "export_mlflow_comparison_markdown",
     "flatten_decision_metrics",
+    "flatten_e2e_metrics",
     "flatten_vision_metrics",
     "geometry_to_corners",
+    "hamming_distance",
     "load_baselines",
     "load_manifest",
     "log_to_mlflow",
+    "make_http_requester",
     "play_evaluated",
     "render_board_image",
     "render_dashboard_html",
+    "render_failure_cases_markdown",
     "render_heatmap_overlay",
     "render_vision_markdown",
     "save_explanation_panel",

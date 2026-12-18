@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Any
 
 from .decision_metrics import DecisionEvaluationReport
+from .e2e_metrics import E2EEvaluationReport
 from .vision_metrics import VisionEvaluationReport
 
 
 def flatten_vision_metrics(report: VisionEvaluationReport) -> dict[str, float]:
-    """Aplatit toutes les métriques vision avec préfixe `capture/`, `photo/`, `all/`."""
+    """Aplatit toutes les métriques vision avec préfixe `capture.`, `photo.`, `all.`."""
     flat: dict[str, float] = {}
     for src, sub in report.by_source.items():
         if sub.total_boards == 0:
@@ -51,6 +52,21 @@ def flatten_decision_metrics(report: DecisionEvaluationReport) -> dict[str, floa
     return flat
 
 
+def flatten_e2e_metrics(report: E2EEvaluationReport) -> dict[str, float]:
+    flat: dict[str, float] = {}
+    for src, sub in report.by_source.items():
+        if sub.games == 0:
+            continue
+        p = f"e2e.{src}."
+        flat[f"{p}win_rate"] = float(sub.win_rate)
+        flat[f"{p}exact_board_read_rate"] = float(sub.exact_board_read_rate)
+        flat[f"{p}latency_p50_ms"] = float(sub.e2e_latency.p50_ms)
+        flat[f"{p}latency_p95_ms"] = float(sub.e2e_latency.p95_ms)
+        if sub.safe_move_precision is not None:
+            flat[f"{p}safe_move_precision"] = float(sub.safe_move_precision)
+    return flat
+
+
 def log_to_mlflow(
     *,
     experiment_name: str = "demineur-benchmark",
@@ -59,6 +75,7 @@ def log_to_mlflow(
     params: dict[str, Any] | None = None,
     vision_report: VisionEvaluationReport | None = None,
     decision_report: DecisionEvaluationReport | None = None,
+    e2e_report: E2EEvaluationReport | None = None,
     artifact_paths: list[str | Path] | None = None,
 ) -> str:
     """Enregistre métriques, paramètres et rapports dans MLflow et retourne le `run_id`."""
@@ -82,6 +99,8 @@ def log_to_mlflow(
             metrics.update(flatten_vision_metrics(vision_report))
         if decision_report is not None:
             metrics.update(flatten_decision_metrics(decision_report))
+        if e2e_report is not None:
+            metrics.update(flatten_e2e_metrics(e2e_report))
         if metrics:
             mlflow.log_metrics(metrics)
         for art in artifact_paths or []:
@@ -89,3 +108,46 @@ def log_to_mlflow(
             if p.is_file():
                 mlflow.log_artifact(str(p))
         return run.info.run_id
+
+
+def export_mlflow_comparison_markdown(
+    experiment_name: str = "demineur-benchmark",
+    *,
+    tracking_uri: str | None = None,
+) -> str:
+    """Exporte un tableau Markdown comparatif depuis une expérience MLflow."""
+    try:
+        import mlflow
+    except ImportError as exc:
+        raise ImportError(
+            "Le package `mlflow` est requis pour exporter le tableau comparatif."
+        ) from exc
+
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+    client = mlflow.tracking.MlflowClient()
+    exp = client.get_experiment_by_name(experiment_name)
+    if exp is None:
+        return f"# Comparatif MLflow — `{experiment_name}`\n\n_Aucune expérience trouvée._\n"
+
+    runs = client.search_runs([exp.experiment_id], order_by=["start_time DESC"])
+    lines = [
+        f"# Tableau comparatif MLflow — `{experiment_name}`",
+        "",
+        "| Run | Exact (Capture) | Exact (Photo) | Err. coins (Capture) | Err. coins (Photo) | "
+        "3↔8 (All) | Latence p95 (All) |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in runs:
+        m = r.data.metrics
+        name = r.info.run_name or r.info.run_id[:8]
+        lines.append(
+            f"| `{name}` | "
+            f"{100 * m.get('capture.exact_board_rate', 0.0):.1f} % | "
+            f"{100 * m.get('photo.exact_board_rate', 0.0):.1f} % | "
+            f"{m.get('capture.corner_error_mean_px', 0.0):.2f} px | "
+            f"{m.get('photo.corner_error_mean_px', 0.0):.2f} px | "
+            f"{100 * m.get('all.confusion_3_vs_8_rate', 0.0):.1f} % | "
+            f"{m.get('all.latency_p95_ms', 0.0):.2f} ms |"
+        )
+    return "\n".join(lines) + "\n"
