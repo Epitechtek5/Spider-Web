@@ -1,5 +1,7 @@
 # -a-va-tre-tout-noir
 
+[![CI](https://github.com/Epitechtek5/Spider-Web/actions/workflows/ci.yml/badge.svg)](https://github.com/Epitechtek5/Spider-Web/actions/workflows/ci.yml)
+
 Agent qui résout **seul** le démineur de Google, en ne s'appuyant que sur **la vision par
 ordinateur** (captures d'écran, aucune lecture du DOM).
 
@@ -11,6 +13,16 @@ Modèle de VISION ──► BoardState ──► Modèle de DÉCISION ──► 
    ▲                  (format standard)                       │
    └──────── clics aux coordonnées + attente de stabilité ◄───┘
 ```
+
+## État d'avancement
+
+- [x] Squelette : contrat (`schema.py`), interfaces vision / décision, mocks, simulateur, agent Playwright
+- [x] CI (ruff + pytest sur Python 3.10, 3.12, 3.13) et reviewers automatiques
+- [ ] Valider `schema.py` avec les personnes qui font les modèles
+- [ ] Premier essai de l'agent sur la vraie page avec `MockVision` (clic, attente de stabilité)
+- [ ] Collecter des captures annotées (`scripts/capture.py`) et mesurer la précision de la vision
+- [ ] Modèle de vision (image -> `BoardState`)
+- [ ] Modèle de décision (`BoardState` -> `Moves`), comparé à `RandomDecision` via `benchmark.py`
 
 ## Installation
 
@@ -31,6 +43,7 @@ src/demineur/
 ├── vision/          interface VisionModel + MockVision
 ├── decision/        interface DecisionModel + RandomDecision (plancher de comparaison)
 └── sim/             simulateur local (même format que la vision) + runner de parties
+.github/             CI (workflows/ci.yml) et CODEOWNERS (reviewers automatiques)
 scripts/
 ├── benchmark.py     N parties d'un modèle de décision sur le simulateur (taux de victoire)
 ├── capture.py       collecte de captures de la vraie page -> data/captures/
@@ -78,6 +91,19 @@ permettent de tester la chaîne avant que les vrais modèles soient prêts.
 
 Les modèles (vision et décision) ne sont **pas** dans ce dépôt de squelette : ils sont
 développés séparément et se branchent via les interfaces ci-dessus.
+
+## Contribuer
+
+1. Créer une branche depuis `main` (`feat/...`, `fix/...`, `docs/...`) : pas de commit direct sur `main`.
+2. Avant de pousser, lancer les mêmes vérifications que la CI :
+   ```bash
+   ruff check .
+   pytest
+   ```
+3. Ouvrir une pull request. Les reviewers listés dans `CONTRIBUTORS.MD` sont demandés
+   automatiquement via `.github/CODEOWNERS` ; la CI doit être verte avant le merge.
+4. Toute modification de `schema.py` (le contrat) doit être validée par les personnes qui
+   développent les modèles de vision et de décision.
 
 ## À vérifier / limites connues
 
