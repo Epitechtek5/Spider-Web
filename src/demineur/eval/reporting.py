@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import html
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Sequence
 
 from .decision_metrics import DecisionEvaluationReport
+from .e2e_metrics import ApiLatencyReport, E2EEvaluationReport
 from .regression import RegressionReport
 from .robustness import RobustnessReport
 from .vision_metrics import SubsetEvaluation, VisionEvaluationReport
@@ -24,14 +26,71 @@ def _ms(val: float | None) -> str:
     return "N/A" if val is None else f"{val:.2f} ms"
 
 
+def render_failure_cases_markdown(
+    reports: Sequence[VisionEvaluationReport],
+) -> str:
+    """Documente de manière structurée tous les cas d'échec (focus 3 ↔ 8 en priorité)."""
+    lines: list[str] = ["# Documentation des cas d'échec", ""]
+    total_all = sum(len(r.failure_cases) for r in reports)
+    if total_all == 0:
+        lines.append("_Aucun cas d'échec enregistré sur ce jeu d'évaluation._")
+        return "\n".join(lines) + "\n"
+
+    for rep in reports:
+        lines.append(f"## Modèle `{rep.model_name}` ({len(rep.failure_cases)} cas)")
+        lines.append("")
+        if not rep.failure_cases:
+            lines.append("_Aucun cas d'échec._")
+            lines.append("")
+            continue
+
+        by_kind = Counter(fc.kind for fc in rep.failure_cases)
+        lines.append("**Répartition par type d'erreur** :")
+        lines.append("")
+        for kind, count in by_kind.most_common():
+            lines.append(f"- `{kind}` : **{count}**")
+        lines.append("")
+
+        # Prioriser les confusions 3 <-> 8 en haut du tableau
+        def _priority(fc):
+            is_38 = (fc.expected == "3" and fc.predicted == "8") or (
+                fc.expected == "8" and fc.predicted == "3"
+            )
+            return (0 if is_38 else 1, fc.source, fc.kind, fc.sample_id)
+
+        ordered = sorted(rep.failure_cases, key=_priority)
+        lines.append(
+            "| Priorité | Sample | Source | Type | Pos | Attendu | Prédit | "
+            "Err. coins | Crop / Détail |"
+        )
+        lines.append("|---|---|---|---|---|---|---|---:|---|")
+        for fc in ordered:
+            is_38 = (fc.expected == "3" and fc.predicted == "8") or (
+                fc.expected == "8" and fc.predicted == "3"
+            )
+            prio = "**3↔8**" if is_38 else "normal"
+            pos = f"({fc.row},{fc.col})" if fc.row is not None else "-"
+            err = _px(fc.corner_error_px) if fc.corner_error_px is not None else "-"
+            detail = fc.crop_path or fc.detail or "-"
+            lines.append(
+                f"| {prio} | `{fc.sample_id}` | {fc.source} | `{fc.kind}` | {pos} | "
+                f"`{fc.expected or '-'}` | `{fc.predicted or '-'}` | {err} | {detail} |"
+            )
+        lines.append("")
+
+    return "\n".join(lines).strip() + "\n"
+
+
 def render_vision_markdown(
     reports: Sequence[VisionEvaluationReport],
     *,
     decision_reports: Sequence[DecisionEvaluationReport] = (),
     robustness_reports: Sequence[RobustnessReport] = (),
+    e2e_reports: Sequence[E2EEvaluationReport] = (),
+    api_reports: Sequence[ApiLatencyReport] = (),
     regression: RegressionReport | None = None,
 ) -> str:
-    """Génère un rapport Markdown complet (benchmark P1, captures vs photos, 3 vs 8, latence)."""
+    """Génère un rapport Markdown complet (benchmark P1, captures vs photos, 3 vs 8, E2E, API)."""
     lines: list[str] = ["# Rapport de métriques & benchmark — Démineur", ""]
 
     if regression is not None:
@@ -78,7 +137,6 @@ def render_vision_markdown(
                 )
         lines.append("")
 
-        # Top confusions et cas d'échec par modèle
         for rep in reports:
             lines.append(f"### Détail `{rep.model_name}`")
             lines.append("")
@@ -111,7 +169,7 @@ def render_vision_markdown(
                 lines.append("")
 
     if decision_reports:
-        lines.append("## Métriques Décision / Bout en bout (Simulateur)")
+        lines.append("## Métriques Décision (Simulateur)")
         lines.append("")
         lines.append(
             "| Modèle | Difficulté | Parties | Victoires | Bloquées | Coups sûrs réellement sûrs | "
@@ -130,6 +188,48 @@ def render_vision_markdown(
                 f"{_pct(dr.stuck_rate)} | {safe_str} | {dr.total_invalid_moves} | "
                 f"{_ms(dr.latency.p95_ms)} |"
             )
+        lines.append("")
+
+    if e2e_reports:
+        lines.append("## Bout en bout (Vision -> Décision -> Simulateur, Captures vs Photos)")
+        lines.append("")
+        lines.append(
+            "| Pipeline | Source | Parties | Victoires | Plateaux lus 100% | "
+            "Coups sûrs réellement sûrs | Invalides | Latence E2E p50 / p95 |"
+        )
+        lines.append("|---|---|---:|---:|---:|---:|---:|---:|")
+        for er in e2e_reports:
+            label = f"{er.vision_name} + {er.decision_name}"
+            for src in ("capture", "photo", "all"):
+                sub = er.by_source.get(src)
+                if sub is None or sub.games == 0:
+                    continue
+                safe_s = (
+                    f"{_pct(sub.safe_move_precision)} "
+                    f"({sub.certain_moves_truly_safe}/{sub.certain_moves_total})"
+                    if sub.safe_move_precision is not None
+                    else "N/A"
+                )
+                lines.append(
+                    f"| `{label}` | **{src}** | {sub.games} | {_pct(sub.win_rate)} | "
+                    f"{_pct(sub.exact_board_read_rate)} | {safe_s} | "
+                    f"{sub.total_invalid_moves} | "
+                    f"{_ms(sub.e2e_latency.p50_ms)} / {_ms(sub.e2e_latency.p95_ms)} |"
+                )
+        lines.append("")
+
+    if api_reports:
+        lines.append("## Latence de l'API HTTP")
+        lines.append("")
+        lines.append("| Cible | Endpoint | Requêtes | Erreurs | Moy. | p50 | p95 | p99 |")
+        lines.append("|---|---|---:|---:|---:|---:|---:|---:|")
+        for ar in api_reports:
+            for ep in ar.endpoints:
+                lines.append(
+                    f"| `{ar.target}` | `{ep.endpoint}` | {ep.requests} | {ep.errors} | "
+                    f"{_ms(ep.latency.mean_ms)} | {_ms(ep.latency.p50_ms)} | "
+                    f"{_ms(ep.latency.p95_ms)} | {_ms(ep.latency.p99_ms)} |"
+                )
         lines.append("")
 
     if robustness_reports:
@@ -153,6 +253,62 @@ def render_vision_markdown(
         lines.append("")
 
     return "\n".join(lines).strip() + "\n"
+
+
+def _render_grouped_bar_svg(
+    title: str,
+    items: list[tuple[str, float, float]],
+    *,
+    unit: str = "%",
+    max_value: float = 100.0,
+) -> str:
+    """Rendu SVG léger comparant `capture` (bleu) vs `photo` (ambre) pour chaque modèle."""
+    if not items:
+        return ""
+    max_v = max(max_value, max((max(c, p) for _, c, p in items), default=1.0), 1e-6)
+    row_h = 46
+    width = 620
+    label_w = 210
+    bar_max_w = 320
+    height = 48 + len(items) * row_h
+
+    bars: list[str] = [
+        f"<text x='8' y='20' font-size='13' font-weight='600' fill='#0f172a'>"
+        f"{html.escape(title)}</text>",
+        "<rect x='430' y='8' width='12' height='12' fill='#2563eb' rx='2'/>"
+        "<text x='446' y='18' font-size='11' fill='#334155'>Capture</text>",
+        "<rect x='510' y='8' width='12' height='12' fill='#d97706' rx='2'/>"
+        "<text x='526' y='18' font-size='11' fill='#334155'>Photo</text>",
+    ]
+    for idx, (label, cap_v, pho_v) in enumerate(items):
+        y = 36 + idx * row_h
+        short_lbl = label if len(label) <= 28 else "..." + label[-25:]
+        cw = max(2.0, bar_max_w * (cap_v / max_v))
+        pw = max(2.0, bar_max_w * (pho_v / max_v))
+        bars.append(
+            f"<text x='8' y='{y + 18}' font-size='11' fill='#1e293b'>"
+            f"{html.escape(short_lbl)}</text>"
+        )
+        bars.append(
+            f"<rect x='{label_w}' y='{y}' width='{cw:.1f}' height='14' fill='#2563eb' rx='3'/>"
+        )
+        bars.append(
+            f"<text x='{label_w + cw + 6:.1f}' y='{y + 11}' font-size='11' fill='#1e293b'>"
+            f"{cap_v:.1f} {unit}</text>"
+        )
+        bars.append(
+            f"<rect x='{label_w}' y='{y + 18}' width='{pw:.1f}' height='14' fill='#d97706' rx='3'/>"
+        )
+        bars.append(
+            f"<text x='{label_w + pw + 6:.1f}' y='{y + 29}' font-size='11' fill='#1e293b'>"
+            f"{pho_v:.1f} {unit}</text>"
+        )
+    return (
+        f"<svg width='{width}' height='{height}' viewBox='0 0 {width} {height}' "
+        f"style='background:#fff;border:1px solid #e2e8f0;border-radius:8px;margin:8px 8px 8px 0;'>"
+        + "".join(bars)
+        + "</svg>"
+    )
 
 
 def _render_confusion_matrix_html(sub: SubsetEvaluation) -> str:
@@ -193,9 +349,11 @@ def render_dashboard_html(
     *,
     decision_reports: Sequence[DecisionEvaluationReport] = (),
     robustness_reports: Sequence[RobustnessReport] = (),
+    e2e_reports: Sequence[E2EEvaluationReport] = (),
+    api_reports: Sequence[ApiLatencyReport] = (),
     regression: RegressionReport | None = None,
 ) -> str:
-    """Génère un dashboard HTML autonome (aucune ressource externe requise)."""
+    """Génère un dashboard HTML autonome avec graphiques SVG comparatifs Captures vs Photos."""
     sections: list[str] = []
 
     if regression is not None:
@@ -217,6 +375,34 @@ def render_dashboard_html(
         )
 
     if reports:
+        # Graphiques SVG comparatifs Captures vs Photos
+        exact_items = [
+            (
+                r.model_name,
+                100.0 * r.by_source["capture"].exact_board_rate,
+                100.0 * r.by_source["photo"].exact_board_rate,
+            )
+            for r in reports
+        ]
+        lat_items = [
+            (
+                r.model_name,
+                r.by_source["capture"].latency.p95_ms,
+                r.by_source["photo"].latency.p95_ms,
+            )
+            for r in reports
+        ]
+        charts_html = (
+            "<div class='charts'>"
+            + _render_grouped_bar_svg(
+                "Exact Board Match (%) — Captures vs Photos", exact_items, unit="%", max_value=100.0
+            )
+            + _render_grouped_bar_svg(
+                "Latence p95 (ms) — Captures vs Photos", lat_items, unit="ms", max_value=10.0
+            )
+            + "</div>"
+        )
+
         comp_rows = []
         for rep in reports:
             for src in ("capture", "photo", "all"):
@@ -240,10 +426,13 @@ def render_dashboard_html(
                 )
         sections.append(
             "<section><h2>Benchmark Vision (Captures vs Photos)</h2>"
-            "<table><thead><tr><th>Modèle</th><th>Source</th><th>Plateaux</th>"
+            + charts_html
+            + "<table><thead><tr><th>Modèle</th><th>Source</th><th>Plateaux</th>"
             "<th>Exact Match</th><th>Sans décalage</th><th>Err. coins (moy.)</th>"
             "<th>Acc. cases</th><th>Macro-F1</th><th>3→8 / 8→3</th><th>Latence p50/p95</th>"
-            "</tr></thead><tbody>" + "".join(comp_rows) + "</tbody></table></section>"
+            "</tr></thead><tbody>"
+            + "".join(comp_rows)
+            + "</tbody></table></section>"
         )
 
         for rep in reports:
@@ -261,6 +450,31 @@ def render_dashboard_html(
                 + "</section>"
             )
 
+    if e2e_reports:
+        erows = []
+        for er in e2e_reports:
+            label = f"{er.vision_name} + {er.decision_name}"
+            for src in ("capture", "photo", "all"):
+                sub = er.by_source.get(src)
+                if sub is None or sub.games == 0:
+                    continue
+                erows.append(
+                    f"<tr><td><code>{html.escape(label)}</code></td><td><strong>{src}</strong></td>"
+                    f"<td>{sub.games}</td><td>{_pct(sub.win_rate)}</td>"
+                    f"<td>{_pct(sub.exact_board_read_rate)}</td>"
+                    f"<td>{_pct(sub.safe_move_precision)}</td>"
+                    f"<td>{sub.total_invalid_moves}</td>"
+                    f"<td>{_ms(sub.e2e_latency.p50_ms)} / {_ms(sub.e2e_latency.p95_ms)}</td></tr>"
+                )
+        sections.append(
+            "<section><h2>Bout en bout (Vision → Décision → Simulateur)</h2>"
+            "<table><thead><tr><th>Pipeline</th><th>Source</th><th>Parties</th>"
+            "<th>Victoires</th><th>Plateaux lus 100 %</th><th>Coups sûrs réellement sûrs</th>"
+            "<th>Invalides</th><th>Latence E2E p50/p95</th></tr></thead><tbody>"
+            + "".join(erows)
+            + "</tbody></table></section>"
+        )
+
     if decision_reports:
         drows = "".join(
             f"<tr><td><code>{html.escape(d.model_name)}</code></td><td>{d.difficulty}</td>"
@@ -275,6 +489,25 @@ def render_dashboard_html(
             "<th>Victoires</th><th>Bloquées</th><th>Coups sûrs réellement sûrs</th>"
             "<th>Invalides</th><th>Latence p95</th></tr></thead><tbody>"
             + drows
+            + "</tbody></table></section>"
+        )
+
+    if api_reports:
+        arows = []
+        for ar in api_reports:
+            for ep in ar.endpoints:
+                arows.append(
+                    f"<tr><td><code>{html.escape(ar.target)}</code></td>"
+                    f"<td><code>{html.escape(ep.endpoint)}</code></td>"
+                    f"<td>{ep.requests}</td><td>{ep.errors}</td>"
+                    f"<td>{_ms(ep.latency.mean_ms)}</td><td>{_ms(ep.latency.p50_ms)}</td>"
+                    f"<td>{_ms(ep.latency.p95_ms)}</td><td>{_ms(ep.latency.p99_ms)}</td></tr>"
+                )
+        sections.append(
+            "<section><h2>Latence de l'API HTTP</h2>"
+            "<table><thead><tr><th>Cible</th><th>Endpoint</th><th>Requêtes</th><th>Erreurs</th>"
+            "<th>Moy.</th><th>p50</th><th>p95</th><th>p99</th></tr></thead><tbody>"
+            + "".join(arows)
             + "</tbody></table></section>"
         )
 
@@ -313,6 +546,7 @@ def render_dashboard_html(
       background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;
       padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(15,23,42,0.04);
     }}
+    .charts {{ display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }}
     table {{ border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }}
     th, td {{ border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; }}
     th {{ background: #f1f5f9; }}
@@ -340,6 +574,8 @@ def write_report_bundle(
     *,
     decision_reports: Sequence[DecisionEvaluationReport] = (),
     robustness_reports: Sequence[RobustnessReport] = (),
+    e2e_reports: Sequence[E2EEvaluationReport] = (),
+    api_reports: Sequence[ApiLatencyReport] = (),
     regression: RegressionReport | None = None,
 ) -> dict[str, Path]:
     """Écrit le bundle complet : JSON, Markdown, HTML et documentation des cas d'échec."""
@@ -349,12 +585,15 @@ def write_report_bundle(
     json_path = base / "report.json"
     md_path = base / "report.md"
     html_path = base / "dashboard.html"
-    failures_path = base / "failure_cases.json"
+    failures_json_path = base / "failure_cases.json"
+    failures_md_path = base / "failure_cases.md"
 
     payload = {
         "vision": [r.to_dict() for r in reports],
         "decision": [d.to_dict() for d in decision_reports],
         "robustness": [rr.to_dict() for rr in robustness_reports],
+        "e2e": [er.to_dict() for er in e2e_reports],
+        "api": [ar.to_dict() for ar in api_reports],
         "regression": regression.to_dict() if regression is not None else None,
     }
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -363,6 +602,8 @@ def write_report_bundle(
         reports,
         decision_reports=decision_reports,
         robustness_reports=robustness_reports,
+        e2e_reports=e2e_reports,
+        api_reports=api_reports,
         regression=regression,
     )
     md_path.write_text(md, encoding="utf-8")
@@ -371,6 +612,8 @@ def write_report_bundle(
         reports,
         decision_reports=decision_reports,
         robustness_reports=robustness_reports,
+        e2e_reports=e2e_reports,
+        api_reports=api_reports,
         regression=regression,
     )
     html_path.write_text(html_doc, encoding="utf-8")
@@ -380,14 +623,16 @@ def write_report_bundle(
         for r in reports
         for fc in r.failure_cases
     ]
-    failures_path.write_text(
+    failures_json_path.write_text(
         json.dumps(all_failures, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    failures_md_path.write_text(render_failure_cases_markdown(reports), encoding="utf-8")
 
     return {
         "json": json_path,
         "markdown": md_path,
         "html": html_path,
-        "failures": failures_path,
+        "failures": failures_json_path,
+        "failures_markdown": failures_md_path,
     }
