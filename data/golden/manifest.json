@@ -1,0 +1,411 @@
+{
+  "version": "1.0-synthetic",
+  "frozen": true,
+  "description": "Golden set figé initial (captures + photos synthétiques, couvrant toutes les classes dont 3 vs 8). À compléter/remplacer par les vraies captures et photos annotées.",
+  "samples": [
+    {
+      "id": "capture_00_early_game",
+      "image_path": "captures/capture_00_early_game.png",
+      "source": "capture",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "....1???",
+          "....1F??",
+          "....12??",
+          ".....11?",
+          ".....1F?",
+          "......11"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 40.0,
+          "y0": 36.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          40.0,
+          36.0
+        ],
+        [
+          312.0,
+          36.0
+        ],
+        [
+          312.0,
+          240.0
+        ],
+        [
+          40.0,
+          240.0
+        ]
+      ],
+      "sha256": "a2a0ea8ace7d1a31b79acfcbd945c1231db105464f5788e10ec85e8af5362206",
+      "split": "golden",
+      "tags": [
+        "early",
+        "flags",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "capture_01_digits_3_and_8",
+      "image_path": "captures/capture_01_digits_3_and_8.png",
+      "source": "capture",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "FFF.123?",
+          "F8F.234?",
+          "FFF.345?",
+          "123.567?",
+          "1F2..8F?",
+          "111..23?"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 54.0,
+          "y0": 36.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          54.0,
+          36.0
+        ],
+        [
+          326.0,
+          36.0
+        ],
+        [
+          326.0,
+          240.0
+        ],
+        [
+          54.0,
+          240.0
+        ]
+      ],
+      "sha256": "95d7a158c3bb2408545be1fac129664772c2db775555fd14a94b1653a6a0b025",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "all_digits",
+        "flags",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "capture_02_high_density",
+      "image_path": "captures/capture_02_high_density.png",
+      "source": "capture",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "??F3F???",
+          "?23832??",
+          ".1F3F1..",
+          ".12321..",
+          "..1F1...",
+          "..111..."
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 40.0,
+          "y0": 48.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          40.0,
+          48.0
+        ],
+        [
+          312.0,
+          48.0
+        ],
+        [
+          312.0,
+          252.0
+        ],
+        [
+          40.0,
+          252.0
+        ]
+      ],
+      "sha256": "2f1dc046a2d2d2760d3060c9d8c7c108cfbc3eb93582be10ebe0ec55b9f4df3e",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "dense",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "capture_03_lost_with_mines",
+      "image_path": "captures/capture_03_lost_with_mines.png",
+      "source": "capture",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "lost",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "1*21....",
+          "23*1....",
+          "F831....",
+          "2F2.....",
+          "111..1*1",
+          ".....111"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 54.0,
+          "y0": 48.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          54.0,
+          48.0
+        ],
+        [
+          326.0,
+          48.0
+        ],
+        [
+          326.0,
+          252.0
+        ],
+        [
+          54.0,
+          252.0
+        ]
+      ],
+      "sha256": "1ca8a214e562a9e5b3d4c744d4262eb0d1b5adf26e1f8664811ac95e313e4aa7",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "endgame",
+        "lost",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "photo_00_early_game",
+      "image_path": "photos/photo_00_early_game.png",
+      "source": "photo",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "....1???",
+          "....1F??",
+          "....12??",
+          ".....11?",
+          ".....1F?",
+          "......11"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 40.0,
+          "y0": 36.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          40.0,
+          36.0
+        ],
+        [
+          312.0,
+          36.0
+        ],
+        [
+          312.0,
+          240.0
+        ],
+        [
+          40.0,
+          240.0
+        ]
+      ],
+      "sha256": "43eb59f797ce07d7350ac53240afa62055cdb8277b0458d79835151fa8a34379",
+      "split": "golden",
+      "tags": [
+        "early",
+        "flags",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "photo_01_digits_3_and_8",
+      "image_path": "photos/photo_01_digits_3_and_8.png",
+      "source": "photo",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "FFF.123?",
+          "F8F.234?",
+          "FFF.345?",
+          "123.567?",
+          "1F2..8F?",
+          "111..23?"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 54.0,
+          "y0": 36.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          54.0,
+          36.0
+        ],
+        [
+          326.0,
+          36.0
+        ],
+        [
+          326.0,
+          240.0
+        ],
+        [
+          54.0,
+          240.0
+        ]
+      ],
+      "sha256": "fe6d8415a5e2b3debe614b7b82869067d64370560ef2460a4ae95efa45d60cd9",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "all_digits",
+        "flags",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "photo_02_high_density",
+      "image_path": "photos/photo_02_high_density.png",
+      "source": "photo",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "playing",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "??F3F???",
+          "?23832??",
+          ".1F3F1..",
+          ".12321..",
+          "..1F1...",
+          "..111..."
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 40.0,
+          "y0": 48.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          40.0,
+          48.0
+        ],
+        [
+          312.0,
+          48.0
+        ],
+        [
+          312.0,
+          252.0
+        ],
+        [
+          40.0,
+          252.0
+        ]
+      ],
+      "sha256": "a39c88420373f41ffb0487100876efd6e7f3f613346477dbcecc87b416b7bb9a",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "dense",
+        "synthetic"
+      ]
+    },
+    {
+      "id": "photo_03_lost_with_mines",
+      "image_path": "photos/photo_03_lost_with_mines.png",
+      "source": "photo",
+      "difficulty": "easy",
+      "ground_truth": {
+        "status": "lost",
+        "rows": 6,
+        "cols": 8,
+        "grid": [
+          "1*21....",
+          "23*1....",
+          "F831....",
+          "2F2.....",
+          "111..1*1",
+          ".....111"
+        ],
+        "mines_left": null,
+        "geometry": {
+          "x0": 54.0,
+          "y0": 48.0,
+          "cell": 34.0
+        }
+      },
+      "corners": [
+        [
+          54.0,
+          48.0
+        ],
+        [
+          326.0,
+          48.0
+        ],
+        [
+          326.0,
+          252.0
+        ],
+        [
+          54.0,
+          252.0
+        ]
+      ],
+      "sha256": "15cb3f9d5282bced70a529d6fba41276332c7386214bc7c92e445731c080f372",
+      "split": "golden",
+      "tags": [
+        "contains_3_and_8",
+        "endgame",
+        "lost",
+        "synthetic"
+      ]
+    }
+  ]
+}
