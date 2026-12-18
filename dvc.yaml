@@ -1,0 +1,103 @@
+# Pipeline "Personne 1": dataset -> models. `uv run dvc repro` (or `dvc repro <stage>`).
+# Real captures live in data/real (tracked with `dvc add data/real`, see docs/dataset.md).
+stages:
+  generate:
+    cmd: >-
+      uv run mine-vision generate --out data/synthetic --n-boards ${synth.n_boards}
+      --photo-frac ${synth.photo_frac} --views ${synth.views} --rare-boost ${synth.rare_boost} --seed ${seed}
+    deps:
+      - src/mine_vision/synth
+      - src/mine_vision/augment.py
+    params:
+      - seed
+      - synth
+    outs:
+      - data/synthetic
+
+  split:
+    cmd: >-
+      uv run mine-vision split --roots data/synthetic data/real --out data/splits.json
+      --group ${split.group} --val ${split.val} --test ${split.test}
+      --holdout-sources "${split.holdout_sources}" --seed ${seed}
+    deps:
+      - data/synthetic
+      - data/real
+      - src/mine_vision/dataset/split.py
+    params:
+      - split
+    outs:
+      - data/splits.json
+
+  cells:
+    cmd: >-
+      uv run mine-vision cells --splits data/splits.json --out data/cells --px ${cells.px}
+      --margin ${cells.margin} --jitter-copies ${cells.jitter_copies} --jitter ${cells.jitter}
+      --max-per-class ${cells.max_per_class} --seed ${seed}
+    deps:
+      - data/splits.json
+      - data/synthetic
+      - data/real
+      - src/mine_vision/dataset/cells.py
+      - src/mine_vision/geometry.py
+    params:
+      - cells
+    outs:
+      - data/cells
+
+  train_classifier:
+    foreach: ${classifiers}
+    do:
+      cmd: >-
+        uv run mine-vision train --arch ${key} --cells data/cells --out models/${item.file}
+        --epochs ${item.epochs} --batch-size ${train.batch_size} --sampler ${train.sampler}
+        --seed ${seed} --metrics metrics/classifier_${key}.json
+      deps:
+        - data/cells
+        - src/mine_vision/classify
+      params:
+        - train
+      outs:
+        - models/${item.file}
+      metrics:
+        - metrics/classifier_${key}.json:
+            cache: false
+
+  export_yolo:
+    cmd: uv run mine-vision export-yolo --splits data/splits.json --out data/yolo_pose
+    deps:
+      - data/splits.json
+      - src/mine_vision/grid/keypoints.py
+    outs:
+      - data/yolo_pose
+
+  train_yolo:
+    cmd: >-
+      uv run mine-vision train-yolo --data data/yolo_pose/data.yaml --model ${yolo.model}
+      --epochs ${yolo.epochs} --imgsz ${yolo.imgsz} --batch ${yolo.batch} --copy-to models/board_pose.pt
+    deps:
+      - data/yolo_pose
+    params:
+      - yolo
+    outs:
+      - models/board_pose.pt
+
+  eval_grid_classic:
+    cmd: uv run mine-vision eval-grid --detector classic --splits data/splits.json --metrics metrics/grid_classic.json
+    deps:
+      - data/splits.json
+      - src/mine_vision/grid/classic.py
+    metrics:
+      - metrics/grid_classic.json:
+          cache: false
+
+  eval_grid_yolo:
+    cmd: >-
+      uv run mine-vision eval-grid --detector yolo --weights models/board_pose.pt
+      --splits data/splits.json --metrics metrics/grid_yolo.json
+    deps:
+      - data/splits.json
+      - models/board_pose.pt
+      - src/mine_vision/grid
+    metrics:
+      - metrics/grid_yolo.json:
+          cache: false

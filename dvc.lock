@@ -1,0 +1,159 @@
+schema: '2.0'
+stages:
+  generate:
+    cmd: uv run mine-vision generate --out data/synthetic --n-boards 1500 
+      --photo-frac 0.5 --views 2 --rare-boost 0.5 --seed 0
+    deps:
+    - path: src/mine_vision/augment.py
+      hash: md5
+      md5: 99e6044a78652bcbce3912a7fe953960
+      size: 7576
+    - path: src/mine_vision/synth
+      hash: md5
+      md5: 3faf308ba08401984382bff5eef1b90c.dir
+      size: 73243
+      nfiles: 10
+    params:
+      params.yaml:
+        seed: 0
+        synth:
+          n_boards: 1500
+          photo_frac: 0.5
+          views: 2
+          rare_boost: 0.5
+    outs:
+    - path: data/synthetic
+      hash: md5
+      md5: a511930ea2c0bbb909b1a902b09aa3e7.dir
+      size: 551267804
+      nfiles: 4917
+  split:
+    cmd: uv run mine-vision split --roots data/synthetic data/real --out 
+      data/splits.json --group board --val 0.15 --test 0.15 --holdout-sources ""
+      --seed 0
+    deps:
+    - path: data/real
+      hash: md5
+      md5: dab345b1f9874b5cad3ffcb429e4a37a.dir
+      size: 618
+      nfiles: 1
+    - path: data/synthetic
+      hash: md5
+      md5: a511930ea2c0bbb909b1a902b09aa3e7.dir
+      size: 551267804
+      nfiles: 4917
+    - path: src/mine_vision/dataset/split.py
+      hash: md5
+      md5: 1693e5d3926613151bdc2584dfa0b675
+      size: 3902
+    params:
+      params.yaml:
+        split:
+          group: board
+          val: 0.15
+          test: 0.15
+          holdout_sources: ''
+    outs:
+    - path: data/splits.json
+      hash: md5
+      md5: 5382e5ca8fab3e2b8b081df6c2af5e9b
+      size: 103857
+  cells:
+    cmd: uv run mine-vision cells --splits data/splits.json --out data/cells 
+      --px 32 --margin 0.08 --jitter-copies 1 --jitter 0.15 --max-per-class 12 
+      --seed 0
+    deps:
+    - path: data/real
+      hash: md5
+      md5: dab345b1f9874b5cad3ffcb429e4a37a.dir
+      size: 618
+      nfiles: 1
+    - path: data/splits.json
+      hash: md5
+      md5: 5382e5ca8fab3e2b8b081df6c2af5e9b
+      size: 103857
+    - path: data/synthetic
+      hash: md5
+      md5: a511930ea2c0bbb909b1a902b09aa3e7.dir
+      size: 551267804
+      nfiles: 4917
+    - path: src/mine_vision/dataset/cells.py
+      hash: md5
+      md5: 99752a0342c691ca4d79f4650ba7f3e3
+      size: 4145
+    - path: src/mine_vision/geometry.py
+      hash: md5
+      md5: 156ed49066a8f45104f5d08afa8e579d
+      size: 2731
+    params:
+      params.yaml:
+        cells:
+          px: 32
+          margin: 0.08
+          jitter_copies: 1
+          jitter: 0.15
+          max_per_class: 12
+    outs:
+    - path: data/cells
+      hash: md5
+      md5: a2997feabee729076983a68bc07a9584.dir
+      size: 645520887
+      nfiles: 4
+  train_classifier@template:
+    cmd: uv run mine-vision train --arch template --cells data/cells --out 
+      models/template.pkl --epochs 0 --batch-size 256 --sampler sqrt --seed 0 
+      --metrics metrics/classifier_template.json
+    deps:
+    - path: data/cells
+      hash: md5
+      md5: a2997feabee729076983a68bc07a9584.dir
+      size: 645520887
+      nfiles: 4
+    - path: src/mine_vision/classify
+      hash: md5
+      md5: ace1ffcd6923e0501b80755b3c6eb9f6.dir
+      size: 63991
+      nfiles: 12
+    params:
+      params.yaml:
+        train:
+          batch_size: 256
+          sampler: sqrt
+    outs:
+    - path: metrics/classifier_template.json
+      hash: md5
+      md5: 823028c2c42c17bb9161eb4e8da65551
+      size: 1100
+    - path: models/template.pkl
+      hash: md5
+      md5: 163be69a4ee8f5067d750395a400e5b3
+      size: 444027
+  train_classifier@histogram:
+    cmd: uv run mine-vision train --arch histogram --cells data/cells --out 
+      models/histogram.pkl --epochs 0 --batch-size 256 --sampler sqrt --seed 0 
+      --metrics metrics/classifier_histogram.json
+    deps:
+    - path: data/cells
+      hash: md5
+      md5: a2997feabee729076983a68bc07a9584.dir
+      size: 645520887
+      nfiles: 4
+    - path: src/mine_vision/classify
+      hash: md5
+      md5: ace1ffcd6923e0501b80755b3c6eb9f6.dir
+      size: 63991
+      nfiles: 12
+    params:
+      params.yaml:
+        train:
+          batch_size: 256
+          sampler: sqrt
+    outs:
+    - path: metrics/classifier_histogram.json
+      hash: md5
+      md5: b96ac65de586e9873bfd7501ac402ff1
+      size: 1096
+    - path: models/histogram.pkl
+      hash: md5
+      md5: 5db3b993725f82a51e049efd00288fab
+      size: 57907222
