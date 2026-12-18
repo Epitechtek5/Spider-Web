@@ -1,0 +1,40 @@
+{
+  "description": "Seuils de non-régression (CI quality gate). Un nouveau modèle ne passe pas s'il dégrade ces métriques.",
+  "vision": {
+    "capture": {
+      "exact_board_rate": { "direction": "min", "threshold": 0.90, "tolerance": 0.0 },
+      "unshifted_rate": { "direction": "min", "threshold": 0.95, "tolerance": 0.0 },
+      "mean_corner_error_px": { "direction": "max", "threshold": 5.0, "tolerance": 0.5 },
+      "cell_accuracy": { "direction": "min", "threshold": 0.98, "tolerance": 0.0 },
+      "confusion_3_vs_8_rate": { "direction": "max", "threshold": 0.05, "tolerance": 0.0 },
+      "crashes": { "direction": "max", "threshold": 0.0, "tolerance": 0.0 },
+      "latency_p95_ms": { "direction": "max", "threshold": 500.0, "tolerance": 50.0 }
+    },
+    "photo": {
+      "exact_board_rate": { "direction": "min", "threshold": 0.75, "tolerance": 0.0 },
+      "unshifted_rate": { "direction": "min", "threshold": 0.90, "tolerance": 0.0 },
+      "mean_corner_error_px": { "direction": "max", "threshold": 8.0, "tolerance": 0.5 },
+      "cell_accuracy": { "direction": "min", "threshold": 0.95, "tolerance": 0.0 },
+      "confusion_3_vs_8_rate": { "direction": "max", "threshold": 0.10, "tolerance": 0.0 },
+      "crashes": { "direction": "max", "threshold": 0.0, "tolerance": 0.0 },
+      "latency_p95_ms": { "direction": "max", "threshold": 750.0, "tolerance": 50.0 }
+    },
+    "all": {
+      "exact_board_rate": { "direction": "min", "threshold": 0.85, "tolerance": 0.0 },
+      "cell_accuracy": { "direction": "min", "threshold": 0.96, "tolerance": 0.0 },
+      "crashes": { "direction": "max", "threshold": 0.0, "tolerance": 0.0 }
+    }
+  },
+  "decision": {
+    "easy": {
+      "total_invalid_moves": { "direction": "max", "threshold": 0.0, "tolerance": 0.0 },
+      "safe_move_precision": {
+        "direction": "min",
+        "threshold": 1.0,
+        "tolerance": 0.0,
+        "allow_missing": true
+      },
+      "latency_p95_ms": { "direction": "max", "threshold": 200.0, "tolerance": 25.0 }
+    }
+  }
+}
