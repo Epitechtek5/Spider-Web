@@ -41,8 +41,13 @@ def render_board_image(
     canvas_size: tuple[int, int] = (520, 420),
     source: str = "capture",
     seed: int = 0,
+    perspective_strength: float = 0.0,
 ) -> tuple[bytes, list[Point2D]]:
-    """Rend un `BoardState` en PNG et renvoie `(png_bytes, corners_tl_tr_br_bl)`."""
+    """Rend un `BoardState` en PNG et renvoie `(png_bytes, corners_tl_tr_br_bl)`.
+
+    Si `perspective_strength > 0` (ex: `0.04` pour une photo prise de biais), applique une
+    homographie projective déterministe et projette exactement les 4 coins de vérité terrain.
+    """
     w, h = canvas_size
     g = state.geometry or Geometry(x0=40, y0=40, cell=34)
     cell = int(round(g.cell))
@@ -104,6 +109,37 @@ def render_board_image(
         (float(x0 + state.cols * cell), float(y0 + state.rows * cell)),
         (float(x0), float(y0 + state.rows * cell)),
     ]
+
+    if perspective_strength > 0.0:
+        rng_p = np.random.default_rng(seed + 999)
+        src_quad = np.array(
+            [[0.0, 0.0], [w - 1.0, 0.0], [w - 1.0, h - 1.0], [0.0, h - 1.0]],
+            dtype=np.float32,
+        )
+        max_dx = w * perspective_strength
+        max_dy = h * perspective_strength
+        jitter = np.array(
+            [
+                [rng_p.uniform(0.0, max_dx), rng_p.uniform(0.0, max_dy)],
+                [-rng_p.uniform(0.0, max_dx), rng_p.uniform(0.0, max_dy)],
+                [-rng_p.uniform(0.0, max_dx), -rng_p.uniform(0.0, max_dy)],
+                [rng_p.uniform(0.0, max_dx), -rng_p.uniform(0.0, max_dy)],
+            ],
+            dtype=np.float32,
+        )
+        dst_quad = src_quad + jitter
+        homography = cv2.getPerspectiveTransform(src_quad, dst_quad)
+        img = cv2.warpPerspective(
+            img,
+            homography,
+            (w, h),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=BG_COLOR,
+        )
+        pts_in = np.array(corners, dtype=np.float32).reshape(-1, 1, 2)
+        pts_out = cv2.perspectiveTransform(pts_in, homography).reshape(-1, 2)
+        corners = [(float(px), float(py)) for px, py in pts_out]
 
     if source == "photo":
         # Simule une photo d'écran : léger bruit capteur, vignette/éclairage et flou léger
@@ -265,6 +301,41 @@ class SyntheticReferenceVision:
     def analyze(self, png: bytes) -> BoardState:
         state, _ = self.analyze_with_details(png)
         return state
+
+
+class ColorOnlyBaselineVision(SyntheticReferenceVision):
+    """Baseline naïve basée uniquement sur la couleur moyenne (sans gabarits de forme).
+
+    Sert de plancher de comparaison dans le benchmark multi-approches P1 : rapide, mais
+    confond les chiffres de couleurs proches (ex: 3/rouge, 7/8 gris).
+    """
+
+    def _classify_cell(self, patch: np.ndarray) -> str:
+        ph, pw = patch.shape[:2]
+        if ph < 8 or pw < 8:
+            return "?"
+        inner = patch[3:-3, 3:-3] if ph > 10 and pw > 10 else patch
+        hsv = cv2.cvtColor(inner, cv2.COLOR_BGR2HSV)
+        green_mask = (hsv[:, :, 0] >= 28) & (hsv[:, :, 0] <= 75) & (hsv[:, :, 1] > 50)
+        if float(np.mean(green_mask)) > 0.35:
+            red_ratio = float(
+                np.mean(((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 165)) & (hsv[:, :, 1] > 120))
+            )
+            return "F" if red_ratio > 0.03 else "?"
+
+        bg_bgr = np.median(inner.reshape(-1, 3), axis=0)
+        diff = np.linalg.norm(patch.astype(np.float32) - bg_bgr[None, None, :], axis=2)
+        fg_mask = (diff > 35).astype(np.uint8) * 255
+        if float(np.mean(fg_mask > 0)) < 0.025:
+            return "."
+        mean_bgr = patch[fg_mask > 0].mean(axis=0)
+        if float(mean_bgr.mean()) < 45 and float(np.mean(fg_mask > 0)) > 0.12:
+            return "*"
+        # Proximité couleur uniquement (sans forme)
+        return min(
+            DIGIT_COLORS_BGR,
+            key=lambda d: float(np.linalg.norm(mean_bgr - np.array(DIGIT_COLORS_BGR[d]))),
+        )
 
 
 def decode_png_to_rgb(png: bytes) -> np.ndarray:

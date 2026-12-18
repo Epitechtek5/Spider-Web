@@ -19,9 +19,22 @@ la suite de tests et la CI pour prouver que le système fonctionne et ne régres
   python scripts/annotate_golden.py --interactive --image capture.png --id capture_real_01 --source capture
   ```
 
-## 2. Évaluation Vision, Bout en bout, Latence API, Benchmark P1 & MLflow
+## 2. Benchmark final P1, Évaluation Bout en bout, Latence API & MLflow
 
-Pour évaluer un ou plusieurs modèles P1 (`module:Classe` implémentant `VisionModel`) :
+Pour comparer toutes les approches P1 déclarées dans `eval/benchmark_config.json` en une commande
+(séparé Captures vs Photos, 4 graphiques SVG comparatifs, robustesse, E2E et gate) :
+
+```bash
+python scripts/benchmark_p1.py \
+  --config eval/benchmark_config.json \
+  --out-dir reports/p1_benchmark
+```
+
+- Ajoutez `--compare-to reports/champion/report.json` pour la **non-régression dynamique**
+  (bloque le modèle candidat s'il dégrade une métrique par rapport au champion précédent).
+- Ajoutez `--mlflow` (après `pip install -e '.[eval]'`) pour historiser chaque approche P1 dans MLflow
+  et générer automatiquement `mlflow_table.md`.
+- Pour une évaluation ad hoc (ou mesurer la latence d'une API active avec `--api-url`) :
 
 ```bash
 python scripts/eval_vision.py \
@@ -29,6 +42,7 @@ python scripts/eval_vision.py \
   --vision p1.cnn:CNNVision \
   --decision demineur.decision:RandomDecision \
   --e2e --e2e-games 5 \
+  --api-url http://127.0.0.1:8000 \
   --manifest data/golden/manifest.json \
   --baselines eval/baselines.json \
   --robustness \
@@ -36,12 +50,9 @@ python scripts/eval_vision.py \
   --out-dir reports/benchmark
 ```
 
-- Ajoutez `--api-url http://127.0.0.1:8000` pour mesurer la latence de l'API dans le même rapport.
-- Ajoutez `--mlflow` (après `pip install -e '.[eval]'`) pour historiser chaque approche P1 dans MLflow
-  (et `export_mlflow_comparison_markdown` pour exporter le tableau comparatif).
 - Sorties générées dans `--out-dir` :
-  - `report.md` (tableau comparatif captures vs photos, 3 vs 8, E2E, API, robustesse, gate)
-  - `dashboard.html` (graphiques SVG comparatifs + matrices de confusion avec encadré rouge `3 ↔ 8`)
+  - `report.md` (synthèse comparative, captures vs photos, 3 vs 8, E2E, API, robustesse, gate)
+  - `dashboard.html` (4 graphiques SVG comparatifs + matrices de confusion avec encadré rouge `3 ↔ 8`)
   - `failure_cases.md` et `failure_cases.json` (+ `failure_crops/` si `--save-crops`)
 
 ## 3. Explicabilité (Grad-CAM / SHAP / Occlusion)

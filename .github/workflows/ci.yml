@@ -55,18 +55,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Vérifie l'intégrité du golden set figé (anti-fuite train)
         run: python scripts/build_golden_set.py --verify data/golden/manifest.json --train-dir data/captures
-      - name: Évaluation, robustesse, E2E et gate de non-régression
+      - name: Benchmark comparatif P1, robustesse, E2E et gate de non-régression
         run: |
-          python scripts/eval_vision.py \
-            --vision demineur.eval:SyntheticReferenceVision \
-            --decision demineur.decision:RandomDecision \
-            --games 30 \
-            --e2e \
-            --e2e-games 3 \
-            --manifest data/golden/manifest.json \
-            --baselines eval/baselines.json \
-            --robustness \
-            --save-crops \
+          python scripts/benchmark_p1.py \
+            --config eval/benchmark_config.json \
             --out-dir reports/ci \
             --github-summary
       - name: Génère les planches d'explicabilité sur les cas d'échec
