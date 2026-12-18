@@ -1,0 +1,29 @@
+{
+  "manifest": "data/golden/manifest.json",
+  "baselines": "eval/baselines.json",
+  "train_dirs": ["data/captures"],
+  "decision": "demineur.decision:RandomDecision",
+  "difficulty": "easy",
+  "decision_games": 30,
+  "e2e": true,
+  "e2e_games": 3,
+  "robustness": true,
+  "save_crops": true,
+  "mlflow_experiment": "demineur-p1-benchmark",
+  "approaches": [
+    {
+      "name": "Template+Color (ref)",
+      "class": "demineur.eval:SyntheticReferenceVision",
+      "primary": true,
+      "enabled": true,
+      "notes": "Baseline de référence (gabarits de forme + couleur HSV/BGR)."
+    },
+    {
+      "name": "ColorOnly (plancher)",
+      "class": "demineur.eval:ColorOnlyBaselineVision",
+      "primary": false,
+      "enabled": true,
+      "notes": "Plancher naïf couleur uniquement (sans gabarits de forme)."
+    }
+  ]
+}

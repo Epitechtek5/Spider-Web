@@ -42,7 +42,9 @@ from demineur.eval.regression import (  # noqa: E402
     RegressionReport,
     check_decision_regression,
     check_vision_regression,
+    compare_vision_reports,
     load_baselines,
+    load_reference_vision_report,
 )
 from demineur.eval.reporting import write_report_bundle  # noqa: E402
 from demineur.eval.robustness import evaluate_robustness  # noqa: E402
@@ -76,6 +78,10 @@ def main() -> None:
         "--games", type=int, default=50, help="Nombre de parties simulateur si --decision"
     )
     p.add_argument("--baselines", help="Fichier JSON des seuils de non-régression")
+    p.add_argument(
+        "--compare-to",
+        help="Optionnel : `report.json` du champion précédent (non-régression dynamique)",
+    )
     p.add_argument("--robustness", action="store_true", help="Lancer les scénarios de robustesse")
     p.add_argument(
         "--e2e",
@@ -172,16 +178,20 @@ def main() -> None:
             )
         )
 
-    # 2. Gate de non-régression (appliqué au premier modèle vision + modèle décision si fourni)
+    # 2. Gate de non-régression (statique et/ou dynamique vs champion précédent)
     regression: RegressionReport | None = None
+    checks = []
     if a.baselines:
         baselines = load_baselines(a.baselines)
-        checks = []
         v_reg = check_vision_regression(vision_reports[0], baselines)
         checks.extend(v_reg.checks)
         if decision_reports:
             d_reg = check_decision_regression(decision_reports[0], baselines)
             checks.extend(d_reg.checks)
+    if a.compare_to:
+        champion = load_reference_vision_report(a.compare_to)
+        checks.extend(compare_vision_reports(champion, vision_reports[0]).checks)
+    if checks:
         regression = RegressionReport(passed=all(c.passed for c in checks), checks=checks)
 
     # 3. Export JSON + Markdown + HTML + Failure cases

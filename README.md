@@ -15,7 +15,8 @@ Modèle de VISION ──► BoardState ──► Modèle de DÉCISION ──► 
 ## État d'avancement
 
 - [x] Squelette : contrat (`schema.py`), interfaces vision / décision, mocks, simulateur, agent Playwright
-- [x] CI (ruff + pytest sur Python 3.10, 3.12, 3.13) et reviewers automatiques
+- [x] CI (ruff + pytest sur Python 3.10, 3.12, 3.13 + évaluation & non-régression) et reviewers automatiques
+- [x] Socle Metrics & Testing (golden set figé + dHash anti-fuite, benchmark P1, robustesse, E2E, explicabilité)
 - [ ] Valider `schema.py` avec les personnes qui font les modèles
 - [ ] Premier essai de l'agent sur la vraie page avec `MockVision` (clic, attente de stabilité)
 - [ ] Collecter des captures annotées (`scripts/capture.py`) et mesurer la précision de la vision
@@ -40,13 +41,21 @@ src/demineur/
 ├── agent.py         boucle Playwright : capture -> vision -> décision -> clics
 ├── vision/          interface VisionModel + MockVision
 ├── decision/        interface DecisionModel + RandomDecision (plancher de comparaison)
+├── eval/            métriques grille/classification/E2E, golden set, robustesse, Grad-CAM/SHAP, MLflow
 └── sim/             simulateur local (même format que la vision) + runner de parties
 .github/             CI (workflows/ci.yml) et CODEOWNERS (reviewers automatiques)
+data/golden/         jeu de test figé (captures + photos + manifeste SHA-256)
+eval/                baselines de non-régression (`baselines.json`) et config benchmark P1
 scripts/
-├── benchmark.py     N parties d'un modèle de décision sur le simulateur (taux de victoire)
-├── capture.py       collecte de captures de la vraie page -> data/captures/
-└── run_agent.py     lance l'agent sur la vraie page avec les modèles fournis
-tests/               pytest
+├── annotate_golden.py annoter et figer de vraies captures/photos dans le golden set
+├── benchmark.py       N parties d'un modèle de décision (victoires + coups sûrs réellement sûrs)
+├── benchmark_p1.py    benchmark comparatif final des approches P1 (dashboard HTML + MLflow)
+├── build_golden_set.py vérification d'intégrité et d'anti-fuite (SHA-256 + dHash)
+├── capture.py         collecte de captures de la vraie page -> data/captures/
+├── eval_vision.py     évaluation vision, robustesse, E2E, latence API et non-régression
+├── explain_failures.py planches d'explicabilité sur les cas d'échec (focus 3 ↔ 8)
+└── run_agent.py       lance l'agent sur la vraie page avec les modèles fournis
+tests/               pytest (unitaires, solveur/fusion, robustesse, API, agent, non-régression)
 ```
 
 ## Le contrat (à ne changer que d'un commun accord)
@@ -79,9 +88,13 @@ Les coups renvoyés : `{"moves": [{"action": "reveal"|"flag", "r": 3, "c": 5, "c
 ```bash
 pytest                                              # tests
 python scripts/benchmark.py --decision mon_module:MaDecision --difficulty medium --games 200
+python scripts/benchmark_p1.py --config eval/benchmark_config.json --out-dir reports/p1_bench
 python scripts/capture.py                           # construire le jeu de captures
 python scripts/run_agent.py --vision mon_module:MaVision --decision mon_module:MaDecision
 ```
+
+Voir [docs/metrics_and_testing.md](docs/metrics_and_testing.md) pour le guide complet d'évaluation,
+d'annotation du golden set, d'explicabilité (Grad-CAM / SHAP / Occlusion) et de non-régression.
 
 Brancher un modèle = fournir une classe sans argument de constructeur avec la bonne méthode,
 puis la passer à `--vision` / `--decision` (`module:Classe`). `MockVision` et `RandomDecision`

@@ -31,11 +31,14 @@ from .golden_set import (
     verify_golden_set,
 )
 from .regression import (
+    DEFAULT_DYNAMIC_RULES,
     GateCheck,
     RegressionReport,
     check_decision_regression,
     check_vision_regression,
+    compare_vision_reports,
     load_baselines,
+    load_reference_vision_report,
 )
 from .reporting import (
     render_dashboard_html,
@@ -53,7 +56,7 @@ from .robustness import (
     apply_truncated_grid,
     evaluate_robustness,
 )
-from .synthetic import SyntheticReferenceVision, render_board_image
+from .synthetic import ColorOnlyBaselineVision, SyntheticReferenceVision, render_board_image
 from .tracking import (
     export_mlflow_comparison_markdown,
     flatten_decision_metrics,
@@ -80,6 +83,8 @@ __all__ = [
     "ApiLatencyReport",
     "CELL_CLASSES",
     "ClassificationMetrics",
+    "ColorOnlyBaselineVision",
+    "DEFAULT_DYNAMIC_RULES",
     "DEFAULT_ROBUSTNESS_SCENARIOS",
     "DecisionEvaluationReport",
     "DetailedVisionModel",
@@ -107,6 +112,7 @@ __all__ = [
     "benchmark_api_latency",
     "check_decision_regression",
     "check_vision_regression",
+    "compare_vision_reports",
     "compute_classification_metrics",
     "compute_corner_errors",
     "compute_dhash",
@@ -126,6 +132,7 @@ __all__ = [
     "hamming_distance",
     "load_baselines",
     "load_manifest",
+    "load_reference_vision_report",
     "log_to_mlflow",
     "make_http_requester",
     "play_evaluated",

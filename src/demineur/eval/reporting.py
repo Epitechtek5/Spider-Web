@@ -109,6 +109,31 @@ def render_vision_markdown(
         lines.append("")
 
     if reports:
+        if len(reports) >= 2:
+            lines.append("## Synthèse comparative (meilleure approche par source)")
+            lines.append("")
+            lines.append(
+                "| Source | Meilleur Exact Match | Meilleure Acc. cases | Latence p95 min |"
+            )
+            lines.append("|---|---|---|---|")
+            for src in ("capture", "photo", "all"):
+                valid = [r for r in reports if r.by_source[src].total_boards > 0]
+                if not valid:
+                    continue
+                best_exact = max(valid, key=lambda r: r.by_source[src].exact_board_rate)
+                best_acc = max(
+                    valid, key=lambda r: r.by_source[src].classification.cell_accuracy
+                )
+                best_lat = min(valid, key=lambda r: r.by_source[src].latency.p95_ms)
+                lines.append(
+                    f"| **{src}** | `{best_exact.model_name}` "
+                    f"({_pct(best_exact.by_source[src].exact_board_rate)}) | "
+                    f"`{best_acc.model_name}` "
+                    f"({_pct(best_acc.by_source[src].classification.cell_accuracy)}) | "
+                    f"`{best_lat.model_name}` ({_ms(best_lat.by_source[src].latency.p95_ms)}) |"
+                )
+            lines.append("")
+
         lines.append("## Comparaison des approches Vision (séparé Captures vs Photos)")
         lines.append("")
         lines.append(
@@ -384,6 +409,32 @@ def render_dashboard_html(
             )
             for r in reports
         ]
+        corner_items = [
+            (
+                r.model_name,
+                r.by_source["capture"].grid.mean_corner_error_px or 0.0,
+                r.by_source["photo"].grid.mean_corner_error_px or 0.0,
+            )
+            for r in reports
+        ]
+        c38_items = [
+            (
+                r.model_name,
+                100.0
+                * float(
+                    r.by_source["capture"].classification.confusion_3_vs_8.get(
+                        "mutual_confusion_rate", 0.0
+                    )
+                ),
+                100.0
+                * float(
+                    r.by_source["photo"].classification.confusion_3_vs_8.get(
+                        "mutual_confusion_rate", 0.0
+                    )
+                ),
+            )
+            for r in reports
+        ]
         lat_items = [
             (
                 r.model_name,
@@ -396,6 +447,18 @@ def render_dashboard_html(
             "<div class='charts'>"
             + _render_grouped_bar_svg(
                 "Exact Board Match (%) — Captures vs Photos", exact_items, unit="%", max_value=100.0
+            )
+            + _render_grouped_bar_svg(
+                "Erreur moyenne sur les coins (px) — plus bas = mieux",
+                corner_items,
+                unit="px",
+                max_value=5.0,
+            )
+            + _render_grouped_bar_svg(
+                "Confusion 3 ↔ 8 (%) — plus bas = mieux",
+                c38_items,
+                unit="%",
+                max_value=10.0,
             )
             + _render_grouped_bar_svg(
                 "Latence p95 (ms) — Captures vs Photos", lat_items, unit="ms", max_value=10.0

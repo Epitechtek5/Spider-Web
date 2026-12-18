@@ -1,4 +1,10 @@
-"""Contrôle de non-régression (Quality Gate) pour bloquer tout modèle qui dégrade les métriques."""
+"""Contrôle de non-régression (Quality Gate) pour bloquer tout modèle qui dégrade les métriques.
+
+Supporte deux modes complémentaires :
+1. **Seuils statiques** (`eval/baselines.json`) : `check_vision_regression` et décision.
+2. **Comparaison dynamique Run-vs-Run** (`compare_vision_reports`) : compare directement un modèle
+   candidat au rapport JSON du modèle champion précédent (empêche toute dégradation relative).
+"""
 from __future__ import annotations
 
 import json
@@ -8,6 +14,17 @@ from typing import Any
 
 from .decision_metrics import DecisionEvaluationReport
 from .vision_metrics import VisionEvaluationReport
+
+DEFAULT_DYNAMIC_RULES: dict[str, tuple[str, float]] = {
+    # metric: (direction, tolerance)
+    "exact_board_rate": ("min", 0.0),
+    "unshifted_rate": ("min", 0.0),
+    "cell_accuracy": ("min", 0.005),
+    "macro_f1": ("min", 0.01),
+    "mean_corner_error_px": ("max", 1.0),
+    "confusion_3_vs_8_rate": ("max", 0.01),
+    "crashes": ("max", 0.0),
+}
 
 
 @dataclass
@@ -68,6 +85,35 @@ def _extract_vision_metric(
     return mapping[metric]
 
 
+def _extract_vision_metric_from_dict(
+    report_dict: dict[str, Any], source: str, metric: str
+) -> float | None:
+    sub = report_dict.get("by_source", {}).get(source)
+    if not sub or sub.get("total_boards", 0) == 0:
+        return None
+    grid = sub.get("grid", {})
+    cls = sub.get("classification", {})
+    lat = sub.get("latency", {})
+    mapping: dict[str, float | None] = {
+        "exact_board_rate": sub.get("exact_board_rate"),
+        "crashes": float(sub.get("crashes", 0)),
+        "unshifted_rate": grid.get("unshifted_rate"),
+        "dimension_match_rate": grid.get("dimension_match_rate"),
+        "mean_corner_error_px": grid.get("mean_corner_error_px"),
+        "max_corner_error_px": grid.get("max_corner_error_px"),
+        "cell_accuracy": cls.get("cell_accuracy"),
+        "macro_f1": cls.get("macro_f1"),
+        "confusion_3_vs_8_rate": float(
+            cls.get("confusion_3_vs_8", {}).get("mutual_confusion_rate", 0.0)
+        ),
+        "latency_p95_ms": lat.get("p95_ms"),
+        "latency_mean_ms": lat.get("mean_ms"),
+    }
+    if metric not in mapping:
+        raise KeyError(f"Métrique vision inconnue : {metric!r}")
+    return mapping[metric]
+
+
 def _extract_decision_metric(report: DecisionEvaluationReport, metric: str) -> float | None:
     mapping: dict[str, float | None] = {
         "win_rate": report.win_rate,
@@ -116,7 +162,11 @@ def _eval_rule(
     else:
         raise ValueError(f"direction invalide : {direction!r} (attendu 'min' ou 'max')")
 
-    msg = f"{actual:.4f} {op} {effective:.4f}" + ("" if ok else " [RÉGRESSION]")
+    delta = actual - threshold
+    msg = (
+        f"{actual:.4f} {op} {effective:.4f} (Δ={delta:+.4f})"
+        + ("" if ok else " [RÉGRESSION]")
+    )
     return GateCheck(
         scope=scope,
         metric=metric,
@@ -153,3 +203,45 @@ def check_decision_regression(
         actual = _extract_decision_metric(report, metric)
         checks.append(_eval_rule(f"decision.{report.difficulty}", metric, rule, actual))
     return RegressionReport(passed=all(c.passed for c in checks), checks=checks)
+
+
+def compare_vision_reports(
+    baseline: VisionEvaluationReport | dict[str, Any],
+    candidate: VisionEvaluationReport | dict[str, Any],
+    *,
+    sources: tuple[str, ...] = ("capture", "photo", "all"),
+    rules: dict[str, tuple[str, float]] | None = None,
+) -> RegressionReport:
+    """Compare un modèle candidat au rapport du champion précédent (non-régression dynamique)."""
+    base_dict = baseline.to_dict() if isinstance(baseline, VisionEvaluationReport) else baseline
+    cand_dict = candidate.to_dict() if isinstance(candidate, VisionEvaluationReport) else candidate
+    active_rules = rules or DEFAULT_DYNAMIC_RULES
+
+    checks: list[GateCheck] = []
+    for src in sources:
+        for metric, (direction, tol) in active_rules.items():
+            base_val = _extract_vision_metric_from_dict(base_dict, src, metric)
+            if base_val is None:
+                continue
+            cand_val = _extract_vision_metric_from_dict(cand_dict, src, metric)
+            checks.append(
+                _eval_rule(
+                    f"vs_champion.{src}",
+                    metric,
+                    {"direction": direction, "threshold": base_val, "tolerance": tol},
+                    cand_val,
+                )
+            )
+    return RegressionReport(passed=all(c.passed for c in checks), checks=checks)
+
+
+def load_reference_vision_report(
+    report_json_path: str | Path, *, model_index: int = 0
+) -> dict[str, Any]:
+    """Charge un rapport vision depuis un bundle `report.json` généré précédemment."""
+    raw = json.loads(Path(report_json_path).read_text(encoding="utf-8"))
+    if "vision" in raw and isinstance(raw["vision"], list) and raw["vision"]:
+        return raw["vision"][model_index]
+    if "by_source" in raw:
+        return raw
+    raise ValueError(f"Format de rapport vision non reconnu dans {report_json_path}")
